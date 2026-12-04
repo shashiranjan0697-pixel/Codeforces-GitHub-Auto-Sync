@@ -2,6 +2,7 @@ const axios = require("axios");
 
 const User = require("../model/user.model");
 const { decryptToken } = require("../utils/tokenEncryption.util");
+const { getLanguageExtension } = require("../utils/language.util");
 
 const GITHUB_API = "https://api.github.com";
 
@@ -82,6 +83,11 @@ const ensureGitHubRepository = async (userId) => {
 
     await user.save();
 
+    console.log(
+        "Repository configuration saved:",
+        user.githubRepository
+    );
+
     return {
         id: repository.id,
         name: repository.name,
@@ -97,6 +103,13 @@ const ensureGitHubRepository = async (userId) => {
 const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 
     const user = await User.findById(userId);
+
+    console.log("Upload User ID:", userId);
+
+    console.log(
+        "Repository configuration retrieved:",
+        user?.githubRepository
+    );
 
     if (!user) {
         throw new Error("User not found");
@@ -172,7 +185,55 @@ const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 };
 
 
+
+const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
+
+        const {
+            problemId,
+            problemName,
+            rating,
+            language
+        } = problemDetails;
+
+    if (!problemId || !problemName || !sourceCode || !language) {
+        throw new Error("Required problem or solution details are missing");
+    }
+
+    const extension = getLanguageExtension(language);
+
+    // Create a safe folder name
+    const safeProblemId = String(problemId)
+        .replace(/[^a-zA-Z0-9_-]/g, "");
+
+    const safeProblemName = problemName
+        .replace(/[^a-zA-Z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+    const safeRating = Number.isInteger(Number(rating)) && Number(rating) > 0
+        ? String(rating)
+        : "Unrated";
+
+    if (!safeProblemId || !safeProblemName) {
+        throw new Error("Invalid problem details");
+    }
+
+    const folderName = `${safeProblemId}-${safeProblemName}`;
+
+    const filePath =
+        `${safeRating}/${folderName}/solution.${extension}`;
+
+    // Upload or update the solution on GitHub
+    return await uploadFileToGitHub(
+        userId,
+        filePath,
+        sourceCode
+    );
+};
+
+
+
 module.exports = {
     ensureGitHubRepository,
-    uploadFileToGitHub
+    uploadFileToGitHub,
+    uploadProblemSolution
 };

@@ -10,7 +10,8 @@ const {
 } = require("../utils/tokenEncryption.util");
 
 const {
-    ensureGitHubRepository
+    ensureGitHubRepository,
+    uploadProblemSolution
 } = require("../services/github.services");
 
 
@@ -324,11 +325,52 @@ const createGitHubRepository = async (req, res) => {
 };
 
 
+const uploadCodeforcesSolution = async (req, res) => {
+    try {
+        const userId = req.user.userId;
+
+        const {
+            problemId,
+            problemName,
+            rating,
+            language,
+            sourceCode
+        } = req.body;
+
+        const result = await uploadProblemSolution(
+            userId,
+            {
+                problemId,
+                problemName,
+                rating,
+                language
+            },
+            sourceCode
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Codeforces solution uploaded successfully",
+            result
+        });
+
+    } catch (error) {
+        console.error("Solution Upload Error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+
 module.exports = {
     githubLogin,
     githubCallback,
     getCurrentUser,
     logout,
     verifyGitHubToken,
-    createGitHubRepository
+    createGitHubRepository,
+    uploadCodeforcesSolution
 };

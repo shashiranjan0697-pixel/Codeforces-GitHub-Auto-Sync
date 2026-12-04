@@ -60,6 +60,11 @@ const userSchema = new mongoose.Schema({
             type: String,
             default: "main"
         },
+
+        created: {
+            type: Boolean,
+            default: false
+        }
     },
 
     codeforces: {
