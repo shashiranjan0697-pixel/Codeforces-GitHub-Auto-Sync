@@ -91,6 +91,88 @@ const ensureGitHubRepository = async (userId) => {
     };
 };
 
+
+
+
+const uploadFileToGitHub = async (userId, filePath, fileContent) => {
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+        throw new Error("User not found");
+    }
+
+    if (!user.githubRepository?.created) {
+        throw new Error("GitHub repository is not configured");
+    }
+
+    const accessToken = decryptToken(user.githubAccessToken);
+
+    const headers = {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    };
+
+    const repoName = user.githubRepository.name;
+    const owner = user.username;
+    const branch = user.githubRepository.defaultBranch;
+
+    const encodedPath = filePath
+        .split("/")
+        .map(part => encodeURIComponent(part))
+        .join("/");
+
+    const fileURL =
+        `${GITHUB_API}/repos/${owner}/${repoName}/contents/${encodedPath}`;
+
+    let sha = null;
+
+    try {
+
+        // Check whether the file already exists
+        const response = await axios.get(fileURL, {
+            headers,
+            params: { ref: branch }
+        });
+
+        sha = response.data.sha;
+
+    } catch (error) {
+
+        // 404 means this is a new file
+        if (error.response?.status !== 404) {
+            throw error;
+        }
+    }
+
+    // Create or update the file
+    const response = await axios.put(
+        fileURL,
+        {
+            message: sha
+                ? `Update ${filePath}`
+                : `Add ${filePath}`,
+
+            content: Buffer.from(fileContent).toString("base64"),
+
+            branch,
+
+            ...(sha && { sha })
+        },
+        { headers }
+    );
+
+    return {
+        success: true,
+        fileName: filePath,
+        fileUrl: response.data.content.html_url,
+        action: sha ? "updated" : "created"
+    };
+};
+
+
 module.exports = {
-    ensureGitHubRepository
+    ensureGitHubRepository,
+    uploadFileToGitHub
 };
