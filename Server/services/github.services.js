@@ -4,6 +4,11 @@ const User = require("../model/user.model");
 const { decryptToken } = require("../utils/tokenEncryption.util");
 const { getLanguageExtension } = require("../utils/language.util");
 
+const {
+    extractReadmeMetadata,
+    generateProblemReadme
+} = require("../utils/readme.util");
+
 const GITHUB_API = "https://api.github.com";
 
 const ensureGitHubRepository = async (userId) => {
@@ -186,22 +191,79 @@ const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 
 
 
+const getGitHubFileContent = async (userId, filePath) => {
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+        throw new Error("User not found");
+    }
+
+    const accessToken = decryptToken(user.githubAccessToken);
+
+    const headers = {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    };
+
+    const encodedPath = filePath
+        .split("/")
+        .map(part => encodeURIComponent(part))
+        .join("/");
+
+    const url =
+        `${GITHUB_API}/repos/${user.username}/${user.githubRepository.name}/contents/${encodedPath}`;
+
+    try {
+        const response = await axios.get(url, {
+            headers,
+            params: {
+                ref: user.githubRepository.defaultBranch
+            }
+        });
+
+        return Buffer
+            .from(response.data.content, "base64")
+            .toString("utf-8");
+
+    } catch (error) {
+        if (error.response?.status === 404) {
+            return null;
+        }
+
+        throw error;
+    }
+};
+
+
+
+
 const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 
-        const {
-            problemId,
-            problemName,
-            rating,
-            language
-        } = problemDetails;
+    const {
+        problemId,
+        problemName,
+        rating,
+        language,
+        contestId,
+        problemUrl,
+        submissionId,
+        submissionUrl
+    } = problemDetails;
 
-    if (!problemId || !problemName || !sourceCode || !language) {
+    if (
+        !problemId ||
+        !problemName ||
+        typeof sourceCode !== "string" ||
+        !sourceCode.trim() ||
+        !language
+    ) {
         throw new Error("Required problem or solution details are missing");
     }
 
     const extension = getLanguageExtension(language);
 
-    // Create a safe folder name
     const safeProblemId = String(problemId)
         .replace(/[^a-zA-Z0-9_-]/g, "");
 
@@ -209,9 +271,10 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
         .replace(/[^a-zA-Z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
 
-    const safeRating = Number.isInteger(Number(rating)) && Number(rating) > 0
-        ? String(rating)
-        : "Unrated";
+    const safeRating =
+        Number.isInteger(Number(rating)) && Number(rating) > 0
+            ? String(rating)
+            : "Unrated";
 
     if (!safeProblemId || !safeProblemName) {
         throw new Error("Invalid problem details");
@@ -219,15 +282,85 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 
     const folderName = `${safeProblemId}-${safeProblemName}`;
 
-    const filePath =
-        `${safeRating}/${folderName}/solution.${extension}`;
+    const folderPath = `${safeRating}/${folderName}`;
 
-    // Upload or update the solution on GitHub
-    return await uploadFileToGitHub(
+    // 1. Upload or update solution
+    const solutionResult = await uploadFileToGitHub(
         userId,
-        filePath,
+        `${folderPath}/solution.${extension}`,
         sourceCode
     );
+
+    // 2. Read existing README
+    const readmePath = `${folderPath}/README.md`;
+
+    const existingReadme = await getGitHubFileContent(
+        userId,
+        readmePath
+    );
+
+    // 3. Extract previously saved metadata
+    const metadata = extractReadmeMetadata(existingReadme);
+
+    // 4. Add language without duplicating existing entries
+    const existingLanguageIndex = metadata.languages.findIndex(
+        item => item.extension === extension
+    );
+
+    const languageInfo = {
+        name: language,
+        extension
+    };
+
+    if (existingLanguageIndex === -1) {
+        metadata.languages.push(languageInfo);
+    } else {
+        metadata.languages[existingLanguageIndex] = languageInfo;
+    }
+
+    // 5. Preserve submission information
+    if (submissionId && submissionUrl) {
+
+        const existingSubmissionIndex = metadata.submissions.findIndex(
+            item => String(item.submissionId) === String(submissionId)
+        );
+
+        const submissionInfo = {
+            submissionId,
+            url: submissionUrl
+        };
+
+        if (existingSubmissionIndex === -1) {
+            metadata.submissions.push(submissionInfo);
+        } else {
+            metadata.submissions[existingSubmissionIndex] = submissionInfo;
+        }
+    }
+
+    // 6. Generate updated README
+    const readmeContent = generateProblemReadme(
+        {
+            problemId,
+            problemName,
+            rating,
+            contestId,
+            problemUrl
+        },
+        metadata
+    );
+
+    // 7. Upload or update README
+    const readmeResult = await uploadFileToGitHub(
+        userId,
+        readmePath,
+        readmeContent
+    );
+
+    return {
+        success: true,
+        solution: solutionResult,
+        readme: readmeResult
+    };
 };
 
 
@@ -235,5 +368,5 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 module.exports = {
     ensureGitHubRepository,
     uploadFileToGitHub,
-    uploadProblemSolution
+    uploadProblemSolution,
 };
