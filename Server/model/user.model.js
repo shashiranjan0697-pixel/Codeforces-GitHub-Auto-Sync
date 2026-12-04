@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 
+
 const userSchema = new mongoose.Schema({
 
     githubId: {
@@ -15,6 +16,50 @@ const userSchema = new mongoose.Schema({
 
     avatar: {
         type: String
+    },
+
+    // Encrypted GitHub access token
+    githubAccessToken: {
+        encryptedData: {
+            type: String,
+            default: null
+        },
+        iv: {
+            type: String,
+            default: null
+        },
+        authTag: {
+            type: String,
+            default: null
+        }
+    },
+
+    // GitHub repository configuration
+    githubRepository: {
+        repoId: {
+            type: Number,
+            default: null
+        },
+
+        name: {
+            type: String,
+            default: "Codeforces-Solutions"
+        },
+
+        fullName: {
+            type: String,
+            default: null
+        },
+
+        url: {
+            type: String,
+            default: null
+        },
+
+        defaultBranch: {
+            type: String,
+            default: "main"
+        },
     },
 
     codeforces: {

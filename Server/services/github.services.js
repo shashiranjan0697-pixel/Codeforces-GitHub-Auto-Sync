@@ -1,0 +1,96 @@
+const axios = require("axios");
+
+const User = require("../model/user.model");
+const { decryptToken } = require("../utils/tokenEncryption.util");
+
+const GITHUB_API = "https://api.github.com";
+
+const ensureGitHubRepository = async (userId) => {
+
+    // Find user in MongoDB
+    const user = await User.findById(userId);
+
+    if (!user) {
+        throw new Error("User not found");
+    }
+
+    // Check encrypted GitHub token
+    if (!user.githubAccessToken?.encryptedData) {
+        throw new Error("GitHub access token not found");
+    }
+
+    // Decrypt GitHub access token
+    const accessToken = decryptToken(user.githubAccessToken);
+
+    const headers = {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    };
+
+    const repoName = "Codeforces-Solutions";
+
+    let repository;
+
+    try {
+
+        // Check whether repository already exists
+        const response = await axios.get(
+            `${GITHUB_API}/repos/${user.username}/${repoName}`,
+            { headers }
+        );
+
+        repository = response.data;
+
+    } catch (error) {
+
+        // Create repository only if it does not exist
+        if (error.response?.status !== 404) {
+            throw error;
+        }
+
+        const response = await axios.post(
+            `${GITHUB_API}/user/repos`,
+            {
+                name: repoName,
+                description: "Automatically synced Codeforces accepted solutions.",
+                private: false,
+                auto_init: true
+            },
+            { headers }
+        );
+
+        repository = response.data;
+    }
+
+    // Do not silently change an existing private repository
+    if (repository.private) {
+        throw new Error(
+            "A private repository with this name already exists. Please make it public before continuing."
+        );
+    }
+
+    // Save repository information in MongoDB
+    user.githubRepository = {
+        repoId: repository.id,
+        name: repository.name,
+        fullName: repository.full_name,
+        url: repository.html_url,
+        defaultBranch: repository.default_branch,
+        created: true
+    };
+
+    await user.save();
+
+    return {
+        id: repository.id,
+        name: repository.name,
+        fullName: repository.full_name,
+        url: repository.html_url,
+        defaultBranch: repository.default_branch
+    };
+};
+
+module.exports = {
+    ensureGitHubRepository
+};

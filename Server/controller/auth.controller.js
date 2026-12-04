@@ -4,6 +4,16 @@ const crypto = require("crypto");
 
 const User = require("../model/user.model")
 
+const {
+    encryptToken,
+    decryptToken
+} = require("../utils/tokenEncryption.util");
+
+const {
+    ensureGitHubRepository
+} = require("../services/github.services");
+
+
 const githubLogin = async (req, res) => {
 
     try {
@@ -34,7 +44,10 @@ const githubLogin = async (req, res) => {
             process.env.GITHUB_CALLBACK_URL
         );
 
-        githubURL.searchParams.set("scope", "read:user user:email");
+        githubURL.searchParams.set(
+            "scope",
+            "read:user user:email public_repo"
+        );
 
         githubURL.searchParams.set("state", state);
 
@@ -103,6 +116,9 @@ const githubCallback = async (req, res) => {
             throw new Error("GitHub access token not received");
         }
 
+        // Encrypt GitHub access token
+        const encryptedAccessToken = encryptToken(githubAccessToken);
+
         // 4. Fetch GitHub user profile
         const userResponse = await axios.get(
             "https://api.github.com/user",
@@ -125,7 +141,13 @@ const githubCallback = async (req, res) => {
             {
                 $set: {
                     username: githubUser.login,
-                    avatar: githubUser.avatar_url
+                    avatar: githubUser.avatar_url,
+
+                    githubAccessToken: {
+                        encryptedData: encryptedAccessToken.encryptedData,
+                        iv: encryptedAccessToken.iv,
+                        authTag: encryptedAccessToken.authTag
+                    }
                 }
             },
             {
@@ -220,9 +242,93 @@ const logout = (req, res) => {
 };
 
 
+
+const verifyGitHubToken = async (req, res) => {
+    try {
+        // 1. Get logged-in user's ID
+        const userId = req.user.userId;
+
+        // 2. Find user and retrieve encrypted token
+        const user = await User.findById(userId)
+            .select("githubAccessToken");
+
+        if (!user || !user.githubAccessToken?.encryptedData) {
+            return res.status(404).json({
+                success: false,
+                message: "GitHub access token not found"
+            });
+        }
+
+        // 3. Decrypt GitHub access token
+        const githubAccessToken = decryptToken(
+            user.githubAccessToken
+        );
+
+        // 4. Verify token using GitHub API
+        const githubResponse = await axios.get(
+            "https://api.github.com/user",
+            {
+                headers: {
+                    Authorization: `Bearer ${githubAccessToken}`,
+                    Accept: "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28"
+                }
+            }
+        );
+
+        // 5. Return GitHub profile information
+        return res.status(200).json({
+            success: true,
+            message: "GitHub token is valid",
+            github: {
+                id: githubResponse.data.id,
+                username: githubResponse.data.login
+            }
+        });
+
+    } catch (error) {
+        console.error(
+            "GitHub Token Verification Error:",
+            error.response?.data || error.message
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to verify GitHub access token"
+        });
+    }
+};
+
+
+
+const createGitHubRepository = async (req, res) => {
+    try {
+        const userId = req.user.userId;
+
+        const repository = await ensureGitHubRepository(userId);
+
+        return res.status(200).json({
+            success: true,
+            message: "GitHub repository is ready",
+            repository
+        });
+
+    } catch (error) {
+        console.error("GitHub Repository Error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Unable to create GitHub repository"
+        });
+    }
+};
+
+
 module.exports = {
     githubLogin,
     githubCallback,
     getCurrentUser,
-    logout
+    logout,
+    verifyGitHubToken,
+    createGitHubRepository
 };

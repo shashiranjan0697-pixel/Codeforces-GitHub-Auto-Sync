@@ -11,6 +11,18 @@ router.get("/github/callback", authController.githubCallback);
 
 router.get("/me", authMiddleware, authController.getCurrentUser);
 
+router.get(
+    "/github/verify-token",
+    authMiddleware,
+    authController.verifyGitHubToken
+);
+
+router.post(
+    "/github/repository",
+    authMiddleware,
+    authController.createGitHubRepository
+);
+
 router.post("/logout", authController.logout);
 
 module.exports = router;

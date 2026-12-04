@@ -232,7 +232,53 @@ const codeforcesOAuthCallback = async (req, res) => {
 };
 
 
+
+const getCodeforcesStatus = async (req, res) => {
+    try {
+        // 1. Get logged-in user's ID
+        const userId = req.user.userId;
+
+        // 2. Find user in MongoDB
+        const user = await User.findById(userId)
+            .select("codeforces");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+        }
+
+        // 3. Check Codeforces connection
+        const connected = Boolean(
+            user.codeforces?.handle &&
+            user.codeforces?.verified
+        );
+
+        // 4. Return connection status
+        return res.status(200).json({
+            success: true,
+            connected,
+            codeforces: {
+                handle: user.codeforces?.handle || null,
+                verified: user.codeforces?.verified || false,
+                verifiedAt: user.codeforces?.verifiedAt || null
+            }
+        });
+
+    } catch (error) {
+        console.error("Codeforces Status Error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch Codeforces connection status."
+        });
+    }
+};
+
+
 module.exports = {
     codeforcesOAuth,
-    codeforcesOAuthCallback
+    codeforcesOAuthCallback,
+    getCodeforcesStatus
 };
