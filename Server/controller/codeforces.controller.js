@@ -2,10 +2,16 @@ const crypto = require("crypto");
 const axios = require("axios");
 const jwt = require("jsonwebtoken");
 
-const { getUserInfo } = require("../services/codeforces.services");
+const { getUserSubmissions } = require("../services/codeforces.services");
 
-const VerificationChallenge = require("../model/verificaton.model");
+const {
+    ensureGitHubRepository,
+    uploadProblemSolution
+} = require("../services/github.services");
+
 const User = require("../model/user.model");
+
+
 
 
 const codeforcesOAuth = async (req, res) => {
@@ -193,7 +199,7 @@ const codeforcesOAuthCallback = async (req, res) => {
                 }
             },
             {
-                returnDocumen: 'after',
+                returnDocument: "after",
                 runValidators: true
             }
         );
@@ -277,8 +283,117 @@ const getCodeforcesStatus = async (req, res) => {
 };
 
 
+
+const syncCodeforcesSubmissions = async (req, res) => {
+    try {
+        // 1. Get logged-in user's ID
+        const userId = req.user.userId;
+
+        // 2. Find user and connected Codeforces account
+        const user = await User.findById(userId)
+            .select("codeforces githubRepository");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+        }
+
+        if (!user.codeforces?.handle || !user.codeforces?.verified) {
+            return res.status(400).json({
+                success: false,
+                message: "Please connect your Codeforces account first."
+            });
+        }
+
+        // 3. Ensure GitHub repository exists
+        await ensureGitHubRepository(userId);
+
+        // 4. Fetch accepted submissions
+        const submissions = await getUserSubmissions(
+            user.codeforces.handle
+        );
+
+        if (!submissions.length) {
+            return res.status(200).json({
+                success: true,
+                message: "No accepted submissions found.",
+                uploaded: false
+            });
+        }
+
+        // 5. Select the latest accepted submission
+        const submission = submissions[0];
+
+        // 6. Decode source code
+        if (!submission.sourceBase64) {
+            return res.status(400).json({
+                success: false,
+                message: "Source code is unavailable."
+            });
+        }
+
+        const sourceCode = Buffer.from(
+            submission.sourceBase64,
+            "base64"
+        ).toString("utf-8");
+
+        // 7. Extract problem information
+        const problem = submission.problem;
+
+        const problemDetails = {
+            problemId: `${submission.contestId}${problem.index}`,
+            problemName: problem.name,
+            rating: problem.rating || 0,
+            language: submission.programmingLanguage,
+            contestId: submission.contestId,
+
+            problemUrl:
+                `https://codeforces.com/problemset/problem/${submission.contestId}/${problem.index}`,
+
+            submissionId: submission.id,
+
+            submissionUrl:
+                `https://codeforces.com/contest/${submission.contestId}/submission/${submission.id}`
+        };
+
+        // 8. Upload solution and README to GitHub
+        const result = await uploadProblemSolution(
+            userId,
+            problemDetails,
+            sourceCode
+        );
+
+        // 9. Return success response
+        return res.status(200).json({
+            success: true,
+            message: "Codeforces submission synced successfully.",
+            submission: {
+                id: submission.id,
+                problem: problem.name,
+                language: submission.programmingLanguage
+            },
+            result
+        });
+
+    } catch (error) {
+        console.error(
+            "Codeforces Sync Error:",
+            error.response?.data || error.message
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+
 module.exports = {
     codeforcesOAuth,
     codeforcesOAuthCallback,
-    getCodeforcesStatus
+    getCodeforcesStatus,
+    syncCodeforcesSubmissions
 };
