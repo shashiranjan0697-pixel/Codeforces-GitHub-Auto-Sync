@@ -1,7 +1,9 @@
 const METADATA_START = "<!-- CODEFORCES_SYNC_METADATA_START -->";
 const METADATA_END = "<!-- CODEFORCES_SYNC_METADATA_END -->";
 
+
 const extractReadmeMetadata = (readmeContent) => {
+
     if (!readmeContent) {
         return {
             languages: [],
@@ -10,10 +12,11 @@ const extractReadmeMetadata = (readmeContent) => {
     }
 
     try {
+
         const start = readmeContent.indexOf(METADATA_START);
         const end = readmeContent.indexOf(METADATA_END);
 
-        if (start === -1 || end === -1) {
+        if (start === -1 || end === -1 || end < start) {
             return {
                 languages: [],
                 submissions: []
@@ -26,9 +29,20 @@ const extractReadmeMetadata = (readmeContent) => {
             .substring(jsonStart, end)
             .trim();
 
-        return JSON.parse(metadataString);
+        const metadata = JSON.parse(metadataString);
+
+        return {
+            languages: Array.isArray(metadata.languages)
+                ? metadata.languages
+                : [],
+
+            submissions: Array.isArray(metadata.submissions)
+                ? metadata.submissions
+                : []
+        };
 
     } catch (error) {
+
         console.error("README Metadata Error:", error.message);
 
         return {
@@ -46,19 +60,45 @@ const generateProblemReadme = (problemDetails, metadata) => {
         problemName,
         rating,
         contestId,
-        problemUrl
+        problemUrl,
+        statement,
+        samples
     } = problemDetails;
 
+    // Generate language links
     const languageLinks = metadata.languages
-        .map(language => `- [${language.name}](./solution.${language.extension})`)
+        .map(language =>
+            `- [${language.name}](./solution.${language.extension})`
+        )
         .join("\n");
 
+    // Generate submission links
     const submissionLinks = metadata.submissions
         .map(submission =>
             `- [Submission ${submission.submissionId}](${submission.url})`
         )
         .join("\n");
 
+    // Generate sample test cases
+    const sampleCases = Array.isArray(samples)
+        ? samples.map((sample, index) => `
+### Sample ${index + 1}
+
+**Input:**
+
+\`\`\`text
+${sample.input}
+\`\`\`
+
+**Output:**
+
+\`\`\`text
+${sample.output}
+\`\`\`
+`).join("\n")
+        : "";
+
+    // Store metadata
     const hiddenMetadata = JSON.stringify(metadata, null, 2);
 
     return `# ${problemId} - ${problemName}
@@ -72,6 +112,14 @@ const generateProblemReadme = (problemDetails, metadata) => {
 ## Problem Link
 
 ${problemUrl || "Not available"}
+
+## Problem Statement
+
+${statement || "Problem statement not available."}
+
+## Sample Test Cases
+
+${sampleCases || "Sample test cases not available."}
 
 ## Available Solutions
 

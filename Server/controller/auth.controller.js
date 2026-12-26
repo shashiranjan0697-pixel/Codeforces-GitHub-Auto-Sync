@@ -334,7 +334,13 @@ const uploadCodeforcesSolution = async (req, res) => {
             problemName,
             rating,
             language,
-            sourceCode
+            sourceCode,
+            contestId,
+            problemUrl,
+            submissionId,
+            submissionUrl,
+            statement,
+            samples
         } = req.body;
 
         const result = await uploadProblemSolution(
@@ -343,7 +349,13 @@ const uploadCodeforcesSolution = async (req, res) => {
                 problemId,
                 problemName,
                 rating,
-                language
+                language,
+                contestId,
+                problemUrl,
+                submissionId,
+                submissionUrl,
+                statement,
+                samples
             },
             sourceCode
         );
@@ -355,7 +367,11 @@ const uploadCodeforcesSolution = async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Solution Upload Error:", error.message);
+
+        console.error(
+            "Solution Upload Error:",
+            error.response?.data || error.message
+        );
 
         return res.status(500).json({
             success: false,
@@ -363,7 +379,6 @@ const uploadCodeforcesSolution = async (req, res) => {
         });
     }
 };
-
 
 module.exports = {
     githubLogin,

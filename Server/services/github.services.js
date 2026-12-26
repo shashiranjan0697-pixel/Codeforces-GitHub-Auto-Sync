@@ -11,21 +11,23 @@ const {
 
 const GITHUB_API = "https://api.github.com";
 
+
+// ==========================================
+// 1. Ensure GitHub Repository
+// ==========================================
+
 const ensureGitHubRepository = async (userId) => {
 
-    // Find user in MongoDB
     const user = await User.findById(userId);
 
     if (!user) {
         throw new Error("User not found");
     }
 
-    // Check encrypted GitHub token
     if (!user.githubAccessToken?.encryptedData) {
         throw new Error("GitHub access token not found");
     }
 
-    // Decrypt GitHub access token
     const accessToken = decryptToken(user.githubAccessToken);
 
     const headers = {
@@ -40,7 +42,6 @@ const ensureGitHubRepository = async (userId) => {
 
     try {
 
-        // Check whether repository already exists
         const response = await axios.get(
             `${GITHUB_API}/repos/${user.username}/${repoName}`,
             { headers }
@@ -50,7 +51,6 @@ const ensureGitHubRepository = async (userId) => {
 
     } catch (error) {
 
-        // Create repository only if it does not exist
         if (error.response?.status !== 404) {
             throw error;
         }
@@ -69,14 +69,12 @@ const ensureGitHubRepository = async (userId) => {
         repository = response.data;
     }
 
-    // Do not silently change an existing private repository
     if (repository.private) {
         throw new Error(
             "A private repository with this name already exists. Please make it public before continuing."
         );
     }
 
-    // Save repository information in MongoDB
     user.githubRepository = {
         repoId: repository.id,
         name: repository.name,
@@ -103,18 +101,13 @@ const ensureGitHubRepository = async (userId) => {
 };
 
 
-
+// ==========================================
+// 2. Upload File To GitHub
+// ==========================================
 
 const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 
     const user = await User.findById(userId);
-
-    console.log("Upload User ID:", userId);
-
-    console.log(
-        "Repository configuration retrieved:",
-        user?.githubRepository
-    );
 
     if (!user) {
         throw new Error("User not found");
@@ -148,7 +141,6 @@ const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 
     try {
 
-        // Check whether the file already exists
         const response = await axios.get(fileURL, {
             headers,
             params: { ref: branch }
@@ -158,13 +150,11 @@ const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 
     } catch (error) {
 
-        // 404 means this is a new file
         if (error.response?.status !== 404) {
             throw error;
         }
     }
 
-    // Create or update the file
     const response = await axios.put(
         fileURL,
         {
@@ -190,6 +180,9 @@ const uploadFileToGitHub = async (userId, filePath, fileContent) => {
 };
 
 
+// ==========================================
+// 3. Get Existing GitHub File Content
+// ==========================================
 
 const getGitHubFileContent = async (userId, filePath) => {
 
@@ -216,6 +209,7 @@ const getGitHubFileContent = async (userId, filePath) => {
         `${GITHUB_API}/repos/${user.username}/${user.githubRepository.name}/contents/${encodedPath}`;
 
     try {
+
         const response = await axios.get(url, {
             headers,
             params: {
@@ -228,6 +222,7 @@ const getGitHubFileContent = async (userId, filePath) => {
             .toString("utf-8");
 
     } catch (error) {
+
         if (error.response?.status === 404) {
             return null;
         }
@@ -237,7 +232,9 @@ const getGitHubFileContent = async (userId, filePath) => {
 };
 
 
-
+// ==========================================
+// 4. Upload Codeforces Problem Solution
+// ==========================================
 
 const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 
@@ -249,7 +246,9 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
         contestId,
         problemUrl,
         submissionId,
-        submissionUrl
+        submissionUrl,
+        statement,
+        samples
     } = problemDetails;
 
     if (
@@ -284,14 +283,18 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 
     const folderPath = `${safeRating}/${folderName}`;
 
+
     // 1. Upload or update solution
+
     const solutionResult = await uploadFileToGitHub(
         userId,
         `${folderPath}/solution.${extension}`,
         sourceCode
     );
 
+
     // 2. Read existing README
+
     const readmePath = `${folderPath}/README.md`;
 
     const existingReadme = await getGitHubFileContent(
@@ -299,10 +302,14 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
         readmePath
     );
 
-    // 3. Extract previously saved metadata
+
+    // 3. Extract existing metadata
+
     const metadata = extractReadmeMetadata(existingReadme);
 
-    // 4. Add language without duplicating existing entries
+
+    // 4. Add language without duplication
+
     const existingLanguageIndex = metadata.languages.findIndex(
         item => item.extension === extension
     );
@@ -318,7 +325,9 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
         metadata.languages[existingLanguageIndex] = languageInfo;
     }
 
+
     // 5. Preserve submission information
+
     if (submissionId && submissionUrl) {
 
         const existingSubmissionIndex = metadata.submissions.findIndex(
@@ -337,24 +346,31 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
         }
     }
 
+
     // 6. Generate updated README
+
     const readmeContent = generateProblemReadme(
         {
             problemId,
             problemName,
             rating,
             contestId,
-            problemUrl
+            problemUrl,
+            statement,
+            samples
         },
         metadata
     );
 
+
     // 7. Upload or update README
+
     const readmeResult = await uploadFileToGitHub(
         userId,
         readmePath,
         readmeContent
     );
+
 
     return {
         success: true,
@@ -364,9 +380,12 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 };
 
 
+// ==========================================
+// 5. Exports
+// ==========================================
 
 module.exports = {
     ensureGitHubRepository,
     uploadFileToGitHub,
-    uploadProblemSolution,
+    uploadProblemSolution
 };
