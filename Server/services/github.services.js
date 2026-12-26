@@ -280,11 +280,45 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
     }
 
     const folderName = `${safeProblemId}-${safeProblemName}`;
-
     const folderPath = `${safeRating}/${folderName}`;
 
+    const readmePath = `${folderPath}/README.md`;
 
-    // 1. Upload or update solution
+
+    // 1. Read existing README
+
+    const existingReadme = await getGitHubFileContent(
+        userId,
+        readmePath
+    );
+
+
+    // 2. Extract existing metadata
+
+    const metadata = extractReadmeMetadata(existingReadme);
+
+
+    // 3. Check whether this submission was already uploaded
+
+    if (submissionId) {
+
+        const alreadyUploaded = metadata.submissions.some(
+            item => String(item.submissionId) === String(submissionId)
+        );
+
+        if (alreadyUploaded) {
+            return {
+                success: true,
+                skipped: true,
+                message: "This submission has already been synced.",
+                submissionId
+            };
+        }
+    }
+
+    
+
+    // 4. Upload or update solution
 
     const solutionResult = await uploadFileToGitHub(
         userId,
@@ -293,22 +327,7 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
     );
 
 
-    // 2. Read existing README
-
-    const readmePath = `${folderPath}/README.md`;
-
-    const existingReadme = await getGitHubFileContent(
-        userId,
-        readmePath
-    );
-
-
-    // 3. Extract existing metadata
-
-    const metadata = extractReadmeMetadata(existingReadme);
-
-
-    // 4. Add language without duplication
+    // 5. Add or update language information
 
     const existingLanguageIndex = metadata.languages.findIndex(
         item => item.extension === extension
@@ -326,28 +345,18 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
     }
 
 
-    // 5. Preserve submission information
+    // 6. Add submission information
 
     if (submissionId && submissionUrl) {
 
-        const existingSubmissionIndex = metadata.submissions.findIndex(
-            item => String(item.submissionId) === String(submissionId)
-        );
-
-        const submissionInfo = {
+        metadata.submissions.push({
             submissionId,
             url: submissionUrl
-        };
-
-        if (existingSubmissionIndex === -1) {
-            metadata.submissions.push(submissionInfo);
-        } else {
-            metadata.submissions[existingSubmissionIndex] = submissionInfo;
-        }
+        });
     }
 
 
-    // 6. Generate updated README
+    // 7. Generate updated README
 
     const readmeContent = generateProblemReadme(
         {
@@ -362,8 +371,17 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
         metadata
     );
 
+    console.log("README contains start marker:",
+    readmeContent.includes("<!-- CODEFORCES_SYNC_METADATA_START -->")
+);
 
-    // 7. Upload or update README
+console.log("README contains end marker:",
+    readmeContent.includes("<!-- CODEFORCES_SYNC_METADATA_END -->")
+);
+
+console.log("Final README content:\n", readmeContent);
+
+    // 8. Upload or update README
 
     const readmeResult = await uploadFileToGitHub(
         userId,
@@ -374,11 +392,11 @@ const uploadProblemSolution = async (userId, problemDetails, sourceCode) => {
 
     return {
         success: true,
+        skipped: false,
         solution: solutionResult,
         readme: readmeResult
     };
 };
-
 
 // ==========================================
 // 5. Exports

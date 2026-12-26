@@ -326,6 +326,7 @@ const syncCodeforcesSubmissions = async (req, res) => {
         // 5. Select the latest accepted submission
         const submission = submissions[0];
 
+
         // 6. Decode source code
         if (!submission.sourceBase64) {
             return res.status(400).json({
@@ -391,9 +392,60 @@ const syncCodeforcesSubmissions = async (req, res) => {
 };
 
 
+const manualSyncSubmission = async (req, res) => {
+    try {
+        const userId = req.user.userId;
+
+        const {
+            problemId,
+            problemName,
+            rating,
+            language,
+            contestId,
+            problemUrl,
+            submissionId,
+            submissionUrl,
+            sourceCode
+        } = req.body;
+
+        const problemDetails = {
+            problemId,
+            problemName,
+            rating,
+            language,
+            contestId,
+            problemUrl,
+            submissionId,
+            submissionUrl
+        };
+
+        const result = await uploadProblemSolution(
+            userId,
+            problemDetails,
+            sourceCode
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Manual submission synced successfully.",
+            result
+        });
+
+    } catch (error) {
+        console.error("Manual Sync Error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+
 module.exports = {
     codeforcesOAuth,
     codeforcesOAuthCallback,
     getCodeforcesStatus,
-    syncCodeforcesSubmissions
+    syncCodeforcesSubmissions,
+    manualSyncSubmission
 };

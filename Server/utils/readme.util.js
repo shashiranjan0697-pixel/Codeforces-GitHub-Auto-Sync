@@ -101,6 +101,10 @@ ${sample.output}
     // Store metadata
     const hiddenMetadata = JSON.stringify(metadata, null, 2);
 
+    console.log("Metadata Start:", METADATA_START);
+    console.log("Metadata End:", METADATA_END);
+    console.log("Generated Metadata:", hiddenMetadata);
+
     return `# ${problemId} - ${problemName}
 
 | Detail | Information |
